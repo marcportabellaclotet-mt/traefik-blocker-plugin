@@ -1,0 +1,5 @@
+experimental:
+  plugins:
+    traefik-blocker:
+      moduleName: github.com/marcportabellaclotet-mt/traefik-blocker-plugin
+      version: v0.1.0
