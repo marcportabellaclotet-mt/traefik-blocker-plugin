@@ -1,5 +1,5 @@
-// Package traefik_blocker is a Traefik plugin that blocks requests based on path, method, or combined rules.
-package traefik_blocker
+// Package traefik_blocker_plugin is a Traefik plugin that blocks requests based on path, method, or combined rules.
+package traefik_blocker_plugin
 
 import (
 	"context"

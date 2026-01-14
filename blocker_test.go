@@ -1,4 +1,4 @@
-package traefik_blocker
+package traefik_blocker_plugin
 
 import (
 	"context"

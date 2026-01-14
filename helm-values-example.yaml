@@ -1,0 +1,15 @@
+# Updated Helm values for traefik-blocker plugin
+
+image:
+  tag: v3.6.6
+experimental:
+  plugins:
+    coraza-http-wasm-traefik:
+      moduleName: "github.com/jcchavezs/coraza-http-wasm-traefik"
+      version: "v0.3.0"
+    traefiktimeout:
+      moduleName: github.com/Kichiyaki/traefiktimeout
+      version: v0.1.1
+    traefik-blocker:
+      moduleName: github.com/marcportabellaclotet-mt/traefik-blocker-plugin
+      version: main  # Use 'main' branch for unregistered plugins
