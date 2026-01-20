@@ -1,11 +1,13 @@
 displayName: Traefik Blocker
 type: middleware
-
+iconPath: .assets/icon.png
 import: github.com/marcportabellaclotet-mt/traefik-blocker-plugin
 
 summary: Block requests based on path, method, or combined rules
 
 testData:
-  BlockedPaths:
-    - /admin
-    - /api/v1/users
+  rules:
+    - host: "^admin\\."
+      statusCode: 403
+
+
