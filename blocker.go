@@ -4,6 +4,7 @@ package traefik_blocker_plugin
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"regexp"
 	"strings"
@@ -11,9 +12,10 @@ import (
 
 // Config holds the plugin configuration.
 type Config struct {
-	Rules         []Rule `json:"rules,omitempty" yaml:"rules,omitempty"`
-	DefaultStatus int    `json:"defaultStatus,omitempty" yaml:"defaultStatus,omitempty"`
-	LogicOperator string `json:"logicOperator,omitempty" yaml:"logicOperator,omitempty"` // "OR" or "AND" for multiple rules
+	Rules         []Rule   `json:"rules,omitempty" yaml:"rules,omitempty"`
+	DefaultStatus int      `json:"defaultStatus,omitempty" yaml:"defaultStatus,omitempty"`
+	LogicOperator string   `json:"logicOperator,omitempty" yaml:"logicOperator,omitempty"` // "OR" or "AND" for multiple rules
+	Whitelist     []string `json:"whitelist,omitempty" yaml:"whitelist,omitempty"`         // CIDR network ranges to whitelist
 }
 
 // Rule represents a single blocking rule.
@@ -35,11 +37,12 @@ func CreateConfig() *Config {
 
 // Blocker is a middleware that blocks requests based on configured rules.
 type Blocker struct {
-	next          http.Handler
-	name          string
-	rules         []compiledRule
-	defaultStatus int
-	logicOperator string
+	next            http.Handler
+	name            string
+	rules           []compiledRule
+	defaultStatus   int
+	logicOperator   string
+	whitelistedNets []*net.IPNet
 }
 
 type compiledRule struct {
@@ -63,6 +66,16 @@ func New(ctx context.Context, next http.Handler, config *Config, name string) (h
 	operator := strings.ToUpper(config.LogicOperator)
 	if operator != "OR" && operator != "AND" {
 		return nil, fmt.Errorf("invalid logicOperator: %s (must be OR or AND)", config.LogicOperator)
+	}
+
+	// Parse whitelist CIDR ranges
+	whitelistedNets := make([]*net.IPNet, 0, len(config.Whitelist))
+	for _, cidr := range config.Whitelist {
+		_, ipNet, err := net.ParseCIDR(cidr)
+		if err != nil {
+			return nil, fmt.Errorf("invalid CIDR in whitelist: %s: %w", cidr, err)
+		}
+		whitelistedNets = append(whitelistedNets, ipNet)
 	}
 
 	// Compile rules
@@ -105,16 +118,23 @@ func New(ctx context.Context, next http.Handler, config *Config, name string) (h
 	}
 
 	return &Blocker{
-		next:          next,
-		name:          name,
-		rules:         compiledRules,
-		defaultStatus: config.DefaultStatus,
-		logicOperator: operator,
+		next:            next,
+		name:            name,
+		rules:           compiledRules,
+		defaultStatus:   config.DefaultStatus,
+		logicOperator:   operator,
+		whitelistedNets: whitelistedNets,
 	}, nil
 }
 
 // ServeHTTP handles the HTTP request.
 func (b *Blocker) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
+	// Check if the source IP is whitelisted
+	if b.isWhitelisted(req) {
+		b.next.ServeHTTP(rw, req)
+		return
+	}
+
 	if b.logicOperator == "OR" {
 		// OR logic: block if ANY rule matches
 		for _, rule := range b.rules {
@@ -175,4 +195,53 @@ func (b *Blocker) ruleMatches(rule compiledRule, req *http.Request) bool {
 
 	// If we get here, all conditions in the rule matched
 	return true
+}
+
+// isWhitelisted checks if the source IP is in the whitelist.
+func (b *Blocker) isWhitelisted(req *http.Request) bool {
+	if len(b.whitelistedNets) == 0 {
+		return false
+	}
+
+	ip := b.getSourceIP(req)
+	if ip == nil {
+		return false
+	}
+
+	for _, ipNet := range b.whitelistedNets {
+		if ipNet.Contains(ip) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// getSourceIP extracts the source IP from the X-Forwarded-For header.
+// It returns the first IP in the X-Forwarded-For header, or the RemoteAddr if the header is not present.
+func (b *Blocker) getSourceIP(req *http.Request) net.IP {
+	// Try to get IP from X-Forwarded-For header first
+	xff := req.Header.Get("X-Forwarded-For")
+	if xff != "" {
+		// X-Forwarded-For can contain multiple IPs separated by commas
+		// Get the first one (the original client IP)
+		ips := strings.Split(xff, ",")
+		if len(ips) > 0 {
+			ipStr := strings.TrimSpace(ips[0])
+			ip := net.ParseIP(ipStr)
+			if ip != nil {
+				return ip
+			}
+		}
+	}
+
+	// Fall back to RemoteAddr
+	ipStr, _, err := net.SplitHostPort(req.RemoteAddr)
+	if err != nil {
+		// If RemoteAddr doesn't have a port, try to parse it directly
+		ip := net.ParseIP(req.RemoteAddr)
+		return ip
+	}
+
+	return net.ParseIP(ipStr)
 }

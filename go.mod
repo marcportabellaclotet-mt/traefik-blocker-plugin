@@ -1,3 +1,3 @@
 module github.com/marcportabellaclotet-mt/traefik-blocker-plugin
 
-go 1.21
+go 1.23

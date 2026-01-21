@@ -10,6 +10,7 @@ A Traefik v3 middleware plugin for blocking HTTP requests based on paths, method
 - 🎯 Combine host, path, and method rules (AND logic within a rule)
 - 🔀 Multiple rules with OR/AND logic
 - 📊 Custom status codes per rule (default: 403)
+- ✅ IP whitelist support (bypass rules for trusted networks)
 - ⚡ High performance with compiled regex patterns
 
 ## Configuration
@@ -38,14 +39,42 @@ rules:
 
 defaultStatus: 403                  # Default status code when not specified per rule
 logicOperator: "OR"                # "OR" or "AND" for multiple rules
+
+# IP Whitelist (optional)
+whitelist:                         # CIDR ranges that bypass all blocking rules
+  - "10.0.0.0/8"                  # Internal network
+  - "192.168.1.0/24"              # Office network
+  - "203.0.113.5/32"              # Specific IP
+```
+
+### IP Whitelist
+
+The `whitelist` parameter allows you to specify CIDR network ranges that should bypass all blocking rules. When a request comes from an IP address that matches any of the whitelisted networks, the blocking rules are not evaluated, and the request is passed through to the next handler.
+
+**How it works:**
+- The plugin extracts the source IP from the `X-Forwarded-For` header (first entry)
+- If `X-Forwarded-For` is not present, it falls back to `RemoteAddr`
+- The IP is checked against all whitelisted CIDR ranges
+- If a match is found, all blocking rules are bypassed
+
+**Example:**
+```yaml
+whitelist:
+  - "10.0.0.0/8"        # All 10.x.x.x addresses
+  - "192.168.1.0/24"    # 192.168.1.0 - 192.168.1.255
+  - "203.0.113.50/32"   # Single IP: 203.0.113.50
+  - "2001:db8::/32"     # IPv6 network
 ```
 
 ## How It Works
 
-This plugin uses **Yaegi**, Traefik's Go interpreter. No compilation or build step is required - Traefik will:
-1. Fetch the Go source code from your GitHub repository
-2. Interpret it at runtime using Yaegi
-3. Execute it as middleware
+This plugin uses **Yaegi**, Traefik's Go interpreter, to execute the plugin code at runtime. The Go version specified in `go.mod` is primarily for development and testing purposes. Yaegi interprets the Go source code directly without compilation, which means:
+
+1. Traefik fetches the Go source code from your GitHub repository
+2. Yaegi interprets it at runtime (no binary compilation needed)
+3. The plugin executes as middleware in Traefik's request processing pipeline
+
+**Note:** This plugin is developed with Go 1.23 and uses only the Go standard library, ensuring compatibility with Traefik's Yaegi interpreter.
 
 The code is ready to use as-is!
 
@@ -168,6 +197,29 @@ spec:
         - path: "^/\\.well-known"
           statusCode: 404
       logicOperator: "OR"
+```
+
+### Example 8: Whitelist Trusted Networks
+
+```yaml
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: block-with-whitelist
+spec:
+  plugin:
+    traefik-blocker:
+      rules:
+        - path: "^/admin"
+          statusCode: 403
+        - methods: ["DELETE", "PUT"]
+          statusCode: 403
+      logicOperator: "OR"
+      # Requests from these networks bypass all blocking rules
+      whitelist:
+        - "10.0.0.0/8"        # Internal network
+        - "192.168.1.0/24"    # Office network
+        - "203.0.113.50/32"   # Admin's static IP
 ```
 
 ## Testing the Plugin Locally

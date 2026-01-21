@@ -35,3 +35,10 @@ spec:
       
       defaultStatus: 403
       logicOperator: "OR"  # Block if ANY rule matches
+      
+      # Whitelist trusted networks (optional)
+      # IPs from these networks will bypass all blocking rules
+      whitelist:
+        - "10.0.0.0/8"        # Internal network
+        - "192.168.1.0/24"    # Office network
+        - "203.0.113.0/24"    # Specific trusted subnet
